@@ -999,9 +999,10 @@ set_rcvbuf:
 			cmpxchg(&sk->sk_pacing_status,
 				SK_PACING_NONE,
 				SK_PACING_NEEDED);
-		sk->sk_max_pacing_rate = val;
-		sk->sk_pacing_rate = min(sk->sk_pacing_rate,
-					 sk->sk_max_pacing_rate);
+		WRITE_ONCE(sk->sk_max_pacing_rate, val);
+		WRITE_ONCE(sk->sk_pacing_rate,
+			   min(READ_ONCE(sk->sk_pacing_rate),
+			       READ_ONCE(sk->sk_max_pacing_rate)));
 		break;
 
 	case SO_INCOMING_CPU:
@@ -1354,7 +1355,7 @@ int sock_getsockopt(struct socket *sock, int level, int optname,
 #endif
 
 	case SO_MAX_PACING_RATE:
-		v.val = sk->sk_max_pacing_rate;
+		v.val = READ_ONCE(sk->sk_max_pacing_rate);
 		break;
 
 	case SO_INCOMING_CPU:
