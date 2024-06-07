@@ -2720,11 +2720,11 @@ static void get_atssr_segment(struct f2fs_sb_info *sbi, int type,
 	stat_inc_seg_type(sbi, curseg);
 }
 
-static void __f2fs_init_atgc_curseg(struct f2fs_sb_info *sbi)
+static void __f2fs_init_atgc_curseg(struct f2fs_sb_info *sbi, bool force)
 {
 	struct curseg_info *curseg = CURSEG_I(sbi, CURSEG_ALL_DATA_ATGC);
 
-	if (!sbi->am.atgc_enabled)
+	if (!sbi->am.atgc_enabled && !force)
 		return;
 
 	f2fs_down_read(&SM_I(sbi)->curseg_lock);
@@ -2742,7 +2742,22 @@ static void __f2fs_init_atgc_curseg(struct f2fs_sb_info *sbi)
 }
 void f2fs_init_inmem_curseg(struct f2fs_sb_info *sbi)
 {
-	__f2fs_init_atgc_curseg(sbi);
+	__f2fs_init_atgc_curseg(sbi, false);
+}
+
+void f2fs_reinit_atgc_curseg(struct f2fs_sb_info *sbi)
+{
+	if (!test_opt(sbi, ATGC))
+		return;
+	if (sbi->am.atgc_enabled)
+		return;
+	if (le64_to_cpu(F2FS_CKPT(sbi)->elapsed_time) <
+			sbi->am.age_threshold)
+		return;
+
+	__f2fs_init_atgc_curseg(sbi, true);
+	sbi->am.atgc_enabled = true;
+	f2fs_info(sbi, "reenabled age threshold GC");
 }
 
 static void __f2fs_save_inmem_curseg(struct f2fs_sb_info *sbi, int type)
