@@ -690,6 +690,8 @@ const struct bpf_func_proto bpf_probe_read_kernel_str_proto __weak;
 const struct bpf_func_proto *
 bpf_base_func_proto(enum bpf_func_id func_id)
 {
+	const struct bpf_func_proto *proto = NULL;
+
 	switch (func_id) {
 	case BPF_FUNC_map_lookup_elem:
 		return &bpf_map_lookup_elem_proto;
@@ -754,22 +756,34 @@ bpf_base_func_proto(enum bpf_func_id func_id)
 
 	switch (func_id) {
 	case BPF_FUNC_trace_printk:
-		return bpf_get_trace_printk_proto();
+		proto = bpf_get_trace_printk_proto();
+		break;
 	case BPF_FUNC_get_current_task:
-		return &bpf_get_current_task_proto;
+		proto = &bpf_get_current_task_proto;
+		break;
 	case BPF_FUNC_probe_read_user:
-		return &bpf_probe_read_user_proto;
+		proto = &bpf_probe_read_user_proto;
+		break;
 	case BPF_FUNC_probe_read_kernel:
-		return security_locked_down(LOCKDOWN_BPF_READ) < 0 ?
-		       NULL : &bpf_probe_read_kernel_proto;
+		if (security_locked_down(LOCKDOWN_BPF_READ) < 0)
+			return NULL;
+		proto = &bpf_probe_read_kernel_proto;
+		break;
 	case BPF_FUNC_probe_read_user_str:
-		return &bpf_probe_read_user_str_proto;
+		proto = &bpf_probe_read_user_str_proto;
+		break;
 	case BPF_FUNC_probe_read_kernel_str:
-		return security_locked_down(LOCKDOWN_BPF_READ) < 0 ?
-		       NULL : &bpf_probe_read_kernel_str_proto;
+		if (security_locked_down(LOCKDOWN_BPF_READ) < 0)
+			return NULL;
+		proto = &bpf_probe_read_kernel_str_proto;
+		break;
 	case BPF_FUNC_snprintf_btf:
-		return &bpf_snprintf_btf_proto;
+		proto = &bpf_snprintf_btf_proto;
+		break;
 	default:
 		return NULL;
 	}
+
+	/* Never return an unimplemented zeroed __weak prototype. */
+	return (proto && proto->func) ? proto : NULL;
 }
