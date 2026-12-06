@@ -17,7 +17,9 @@
 #include <linux/module.h>
 #include <linux/init.h>
 #include <linux/slab.h>
-#include <linux/fb.h>
+#ifdef CONFIG_DRM
+#include <drm/drm_notifier_mi.h>
+#endif
 
 #define MAPLE_IOSCHED_PATCHLEVEL	(8)
 
@@ -48,7 +50,9 @@ struct maple_data {
 	int sleep_latency_multiple;
 
 	/* Display state */
-	struct notifier_block fb_notifier;
+#ifdef CONFIG_DRM
+	struct notifier_block drm_notif;
+#endif
 	bool display_on;
 };
 
@@ -264,31 +268,23 @@ maple_latter_request(struct request_queue *q, struct request *rq)
 	return list_entry(rq->queuelist.next, struct request, queuelist);
 }
 
-static int fb_notifier_callback(struct notifier_block *self,
-				unsigned long event, void *data)
+#ifdef CONFIG_DRM
+static int maple_drm_notifier_cb(struct notifier_block *self,
+				   unsigned long event, void *data)
 {
-	struct maple_data *mdata = container_of(self,
-									struct maple_data, fb_notifier);
-	struct fb_event *evdata = data;
+	struct maple_data *mdata = container_of(self, struct maple_data,
+						drm_notif);
+	struct mi_drm_notifier *evdata = data;
 	int *blank;
 
-	if (evdata && evdata->data && event == FB_EVENT_BLANK) {
+	if (evdata && evdata->data && event == MI_DRM_EVENT_BLANK) {
 		blank = evdata->data;
-		switch (*blank) {
-			case FB_BLANK_UNBLANK:
-				mdata->display_on = true;
-				break;
-			case FB_BLANK_POWERDOWN:
-			case FB_BLANK_HSYNC_SUSPEND:
-			case FB_BLANK_VSYNC_SUSPEND:
-			case FB_BLANK_NORMAL:
-				mdata->display_on = false;
-				break;
-		}
+		mdata->display_on = (*blank == MI_DRM_BLANK_UNBLANK);
 	}
 
-	return 0;
+	return NOTIFY_OK;
 }
+#endif
 
 static int maple_init_queue(struct request_queue *q, struct elevator_type *e)
 {
@@ -300,15 +296,18 @@ static int maple_init_queue(struct request_queue *q, struct elevator_type *e)
 		return -ENOMEM;
 
 	/* Allocate structure */
-	mdata = kmalloc_node(sizeof(*mdata), GFP_KERNEL, q->node);
+	mdata = kzalloc_node(sizeof(*mdata), GFP_KERNEL, q->node);
 	if (!mdata) {
 		kobject_put(&eq->kobj);
 		return -ENOMEM;
 	}
 	eq->elevator_data = mdata;
 
-	mdata->fb_notifier.notifier_call = fb_notifier_callback;
-	fb_register_client(&mdata->fb_notifier);
+	mdata->display_on = true;
+#ifdef CONFIG_DRM
+	mdata->drm_notif.notifier_call = maple_drm_notifier_cb;
+	mi_drm_register_client(&mdata->drm_notif);
+#endif
 
 	/* Initialize fifo lists */
 	INIT_LIST_HEAD(&mdata->fifo_list[SYNC][READ]);
@@ -337,7 +336,9 @@ maple_exit_queue(struct elevator_queue *e)
 {
 	struct maple_data *mdata = e->elevator_data;
 
-	fb_unregister_client(&mdata->fb_notifier);
+#ifdef CONFIG_DRM
+	mi_drm_unregister_client(&mdata->drm_notif);
+#endif
 
 	/* Free structure */
 	kfree(mdata);
