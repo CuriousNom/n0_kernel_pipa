@@ -1248,6 +1248,7 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 	memcpy(&tmp, utsname(), sizeof(tmp));
 	if (!strncmp(current->comm, "bpfloader", 9) ||
 	    !strncmp(current->comm, "netbpfload", 10) ||
+	    !strncmp(current->comm, "uprobestats", 11) ||
 	    !strncmp(current->comm, "netd", 4)) {
 		if (current_uid().val == 0) {
 			strcpy(tmp.release, "5.10.239");
