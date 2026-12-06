@@ -25,9 +25,9 @@
 
 enum { ASYNC, SYNC };
 
-/* Tunables */
-static const int sync_read_expire = 350;	/* max time before a read sync is submitted. */
-static const int sync_write_expire = 550;	/* max time before a write sync is submitted. */
+/* Tunables (in milliseconds for *_expire) */
+static const int sync_read_expire = 150;	/* max time before a read sync is submitted. */
+static const int sync_write_expire = 350;	/* max time before a write sync is submitted. */
 static const int async_read_expire = 250;	/* ditto for read async, these limits are SOFT! */
 static const int async_write_expire = 450;	/* ditto for write async, these limits are SOFT! */
 static const int fifo_batch = 16;		/* # of sequential requests treated as one by the above parameters. */
@@ -92,15 +92,16 @@ maple_add_request(struct request_queue *q, struct request *rq)
 	 * expire time.
 	 */
 
-   	/* inrease expiration when device is asleep */
-   	unsigned int fifo_expire_suspended = mdata->fifo_expire[sync][dir] * sleep_latency_multiple;
-   	if (mdata->display_on && mdata->fifo_expire[sync][dir]) {
-        rq->fifo_time = jiffies + mdata->fifo_expire[sync][dir];
-   		list_add_tail(&rq->queuelist, &mdata->fifo_list[sync][dir]);
-   	} else if (!mdata->display_on && fifo_expire_suspended) {
-        rq->fifo_time = jiffies + fifo_expire_suspended;
-   		list_add_tail(&rq->queuelist, &mdata->fifo_list[sync][dir]);
-   	}
+	/* Increase expiration when device is asleep */
+	unsigned int fifo_expire_suspended =
+		mdata->fifo_expire[sync][dir] * mdata->sleep_latency_multiple;
+	if (mdata->display_on && mdata->fifo_expire[sync][dir]) {
+		rq->fifo_time = jiffies + mdata->fifo_expire[sync][dir];
+		list_add_tail(&rq->queuelist, &mdata->fifo_list[sync][dir]);
+	} else if (!mdata->display_on && fifo_expire_suspended) {
+		rq->fifo_time = jiffies + fifo_expire_suspended;
+		list_add_tail(&rq->queuelist, &mdata->fifo_list[sync][dir]);
+	}
 }
 
 static struct request *
@@ -135,27 +136,30 @@ maple_choose_expired_request(struct maple_data *mdata)
 
 	/*
 	 * Check expired requests.
-	 * Asynchronous requests have priority over synchronous.
+	 * Synchronous requests have priority over asynchronous.
 	 * Read requests have priority over write.
 	 */
+	if (rq_sync_read && rq_async_read) {
+		if (time_after((unsigned long)rq_async_read->fifo_time,
+			       (unsigned long)rq_sync_read->fifo_time))
+			return rq_sync_read;
+		return rq_async_read;
+	} else if (rq_sync_read) {
+		return rq_sync_read;
+	} else if (rq_async_read) {
+		return rq_async_read;
+	}
 
-   if (rq_async_read && rq_sync_read) {
-     if (time_after((unsigned long)rq_sync_read->fifo_time, (unsigned long)rq_async_read->fifo_time))
-             return rq_async_read;
-   } else if (rq_async_read) {
-           return rq_async_read;
-   } else if (rq_sync_read) {
-           return rq_sync_read;
-   }
-
-   if (rq_async_write && rq_sync_write) {
-if (time_after((unsigned long)rq_sync_write->fifo_time, (unsigned long)rq_async_write->fifo_time))
-             return rq_async_write;
-   } else if (rq_async_write) {
-           return rq_async_write;
-   } else if (rq_sync_write) {
-           return rq_sync_write;
-   }
+	if (rq_sync_write && rq_async_write) {
+		if (time_after((unsigned long)rq_async_write->fifo_time,
+			       (unsigned long)rq_sync_write->fifo_time))
+			return rq_sync_write;
+		return rq_async_write;
+	} else if (rq_sync_write) {
+		return rq_sync_write;
+	} else if (rq_async_write) {
+		return rq_async_write;
+	}
 
 	return NULL;
 }
@@ -169,21 +173,20 @@ maple_choose_request(struct maple_data *mdata, int data_dir)
 	/* Increase (non-expired-)batch-counter */
 	mdata->batched++;
 
-
 	/*
 	 * Retrieve request from available fifo list.
-	 * Asynchronous requests have priority over synchronous.
+	 * Synchronous requests have priority over asynchronous.
 	 * Read requests have priority over write.
 	 */
-	if (!list_empty(&async[data_dir]))
-		return rq_entry_fifo(async[data_dir].next);
 	if (!list_empty(&sync[data_dir]))
 		return rq_entry_fifo(sync[data_dir].next);
+	if (!list_empty(&async[data_dir]))
+		return rq_entry_fifo(async[data_dir].next);
 
-	if (!list_empty(&async[!data_dir]))
-			return rq_entry_fifo(async[!data_dir].next);
 	if (!list_empty(&sync[!data_dir]))
 		return rq_entry_fifo(sync[!data_dir].next);
+	if (!list_empty(&async[!data_dir]))
+		return rq_entry_fifo(async[!data_dir].next);
 
 	return NULL;
 }
@@ -317,10 +320,10 @@ static int maple_init_queue(struct request_queue *q, struct elevator_type *e)
 
 	/* Initialize data */
 	mdata->batched = 0;
-	mdata->fifo_expire[SYNC][READ] = sync_read_expire;
-	mdata->fifo_expire[SYNC][WRITE] = sync_write_expire;
-	mdata->fifo_expire[ASYNC][READ] = async_read_expire;
-	mdata->fifo_expire[ASYNC][WRITE] = async_write_expire;
+	mdata->fifo_expire[SYNC][READ] = msecs_to_jiffies(sync_read_expire);
+	mdata->fifo_expire[SYNC][WRITE] = msecs_to_jiffies(sync_write_expire);
+	mdata->fifo_expire[ASYNC][READ] = msecs_to_jiffies(async_read_expire);
+	mdata->fifo_expire[ASYNC][WRITE] = msecs_to_jiffies(async_write_expire);
 	mdata->fifo_batch = fifo_batch;
 	mdata->writes_starved = writes_starved;
 	mdata->sleep_latency_multiple = sleep_latency_multiple;
