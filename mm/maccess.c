@@ -53,9 +53,6 @@ probe_write_common(void __user *dst, const void *src, size_t size)
 long __weak probe_kernel_read(void *dst, const void *src, size_t size)
     __attribute__((alias("__probe_kernel_read")));
 
-long __weak probe_kernel_read_strict(void *dst, const void *src, size_t size)
-    __attribute__((alias("__probe_kernel_read")));
-
 long __probe_kernel_read(void *dst, const void *src, size_t size)
 {
 	long ret;
@@ -68,6 +65,15 @@ long __probe_kernel_read(void *dst, const void *src, size_t size)
 	return ret;
 }
 EXPORT_SYMBOL_GPL(probe_kernel_read);
+
+long __weak probe_kernel_read_strict(void *dst, const void *src, size_t size)
+{
+	if (IS_ENABLED(CONFIG_ARCH_HAS_NON_OVERLAPPING_ADDRESS_SPACE) &&
+	    (unsigned long)src < TASK_SIZE)
+		return -EFAULT;
+
+	return __probe_kernel_read(dst, src, size);
+}
 
 /**
  * probe_user_read(): safely attempt to read from a user-space location
@@ -195,10 +201,6 @@ long __weak strncpy_from_unsafe(char *dst, const void *unsafe_addr, long count)
  * If @count is smaller than the length of the string, copies @count-1 bytes,
  * sets the last byte of @dst buffer to NUL and returns @count.
  */
-long __weak strncpy_from_kernel_nofault(char *dst, const void *unsafe_addr,
-				       long count)
-    __attribute__((alias("__strncpy_from_unsafe")));
-
 long __strncpy_from_unsafe(char *dst, const void *unsafe_addr, long count)
 {
 	mm_segment_t old_fs = get_fs();
@@ -220,6 +222,16 @@ long __strncpy_from_unsafe(char *dst, const void *unsafe_addr, long count)
 	set_fs(old_fs);
 
 	return ret ? -EFAULT : src - unsafe_addr;
+}
+
+long __weak strncpy_from_kernel_nofault(char *dst, const void *unsafe_addr,
+				       long count)
+{
+	if (IS_ENABLED(CONFIG_ARCH_HAS_NON_OVERLAPPING_ADDRESS_SPACE) &&
+	    (unsigned long)unsafe_addr < TASK_SIZE)
+		return -EFAULT;
+
+	return __strncpy_from_unsafe(dst, unsafe_addr, count);
 }
 
 /**
