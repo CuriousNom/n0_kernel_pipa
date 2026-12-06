@@ -6066,8 +6066,8 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 		goto end;
 	}
 
-	display->dma_cmd_workq = create_singlethread_workqueue(
-			"dsi_dma_cmd_workq");
+	display->dma_cmd_workq = alloc_ordered_workqueue(
+			"dsi_dma_cmd_workq", WQ_HIGHPRI | WQ_MEM_RECLAIM, 0);
 	if (!display->dma_cmd_workq)  {
 		DSI_ERR("failed to create work queue\n");
 		rc =  -EINVAL;
