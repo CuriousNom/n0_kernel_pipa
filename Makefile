@@ -795,8 +795,6 @@ KBUILD_CFLAGS += $(call cc-option, -Wno-tautological-constant-out-of-range-compa
 KBUILD_CFLAGS += $(call cc-option, -mllvm -disable-struct-const-merge)
 KBUILD_CFLAGS += $(call cc-disable-warning, builtin-macro-redefined)
 KBUILD_CFLAGS += $(call cc-disable-warning, address-of-packed-member)
-
-KBUILD_CFLAGS += $(call cc-option, -fcatch-undefined-behavior)
 endif
 
 # These warnings generated too much noise in a regular build.
@@ -937,7 +935,7 @@ endif
 ifdef CONFIG_LTO_CLANG
 ifdef CONFIG_LTO_CLANG_THIN
 CC_FLAGS_LTO	+= -flto=thin -fsplit-lto-unit -funified-lto
-KBUILD_LDFLAGS	+= --thinlto-jobs=$(nproc --all)
+KBUILD_LDFLAGS	+= --thinlto-jobs=$(shell nproc --all)
 else
 CC_FLAGS_LTO	+= -flto
 endif
@@ -950,7 +948,7 @@ KBUILD_LDFLAGS += -mllvm -import-instr-limit=5
 
 # Check for frame size exceeding threshold during prolog/epilog insertion.
 ifneq ($(CONFIG_FRAME_WARN),0)
-KBUILD_LDFLAGS	+= -plugin-opt=-warn-stack-size=$(CONFIG_FRAME_WARN)
+KBUILD_LDFLAGS	+= $(call ld-option, -plugin-opt=-warn-stack-size=$(CONFIG_FRAME_WARN))
 endif
 endif
 
